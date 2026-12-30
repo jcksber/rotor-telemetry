@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Rotor · Facility telemetry</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <header><div class="bar wrap">
+    <div class="brand">
+      <svg width="33" height="33" viewBox="0 0 36 36" aria-hidden="true">
+        <defs><path id="blade" d="M16 1.3Q23 -1 30 5L17 14L9.5 14Z"/></defs>
+        <g fill="currentColor"><use href="#blade"/><use href="#blade" transform="rotate(60 18 18)"/><use href="#blade" transform="rotate(120 18 18)"/><use href="#blade" transform="rotate(180 18 18)"/><use href="#blade" transform="rotate(240 18 18)"/><use href="#blade" transform="rotate(300 18 18)"/></g>
+      </svg>Rotor
+    </div>
+    <nav aria-label="Workspace">
+      <button data-view="floor" class="selected"><i data-icon="layers"></i>Facilities</button>
+      <button data-view="pipeline"><i data-icon="pipe"></i>Pipeline</button>
+      <button data-view="events"><i data-icon="list"></i>Event log</button>
+    </nav>
+    <div class="transport">
+      <span class="live" id="live">Connecting</span>
+      <time id="clock" title="Elapsed simulation time">00:00:00</time>
+      <button id="pause" class="tool" aria-label="Pause simulation"><i data-icon="pause"></i></button>
+      <div class="speed"><select id="speed" aria-label="Simulation speed"><option value="1">1×</option><option value="5">5×</option><option value="10">10×</option></select><i data-icon="down"></i></div>
+    </div>
+  </div></header>
+  <main class="wrap">
+    <div id="error" role="alert" hidden></div>
+    <div id="storage-alert" role="alert" hidden></div>
+    <div class="automation">
+      <button id="random" role="switch" aria-checked="false" disabled
+              title="Schedule random robot and rack faults. Ongoing automatic repairs will still finish.">
+        <span class="switch" aria-hidden="true"></span>Random faults
+      </button>
+      <div id="active" aria-label="Active faults"></div>
+    </div>
+    <section id="floor">
+      <div class="site-row" id="sites" aria-label="Simulated facilities"></div>
+      <div class="dashboard">
+        <article class="map-card">
+          <div class="map-header">
+            <div class="heading">
+              <h1 id="site-title">Detroit robotics plant</h1>
+              <span class="dim" id="site-sub">10 assembly lines · 100 robots</span>
+            </div>
+            <div class="tools">
+              <button class="tool" id="zoom-out" title="Zoom out" aria-label="Zoom out"><i data-icon="minus"></i></button>
+              <button class="tool" id="zoom-in" title="Zoom in" aria-label="Zoom in"><i data-icon="plus"></i></button>
+              <button class="tool" id="fit" title="Fit to view" aria-label="Fit to view"><i data-icon="fit"></i></button>
+            </div>
+          </div>
+          <div class="scene" id="scene">
+            <svg viewBox="0 0 1040 575" id="factory" aria-label="Interactive floor. Use arrow keys to select equipment." role="group"></svg>
+          </div>
+          <div class="legend" id="legend"></div>
+        </article>
+        <article class="inspector">
+          <div class="asset-header">
+            <div class="asset-icon" id="asset-icon"></div>
+            <div class="heading">
+              <h2><label for="asset" id="asset-name">Robot</label> <span class="asset-select"><select id="asset" aria-label="Select asset"></select><i data-icon="down"></i></span></h2>
+              <span id="line" class="dim"></span>
+            </div>
+            <span class="badge" id="status"></span>
+          </div>
+          <div id="incident" hidden></div>
+          <p id="waiting" hidden>Waiting for the first valid sensor reading…</p>
+          <div class="chart">
+            <div class="metric"><span class="sensor-label" id="first-name"></span><strong id="first-value"></strong><small id="first-unit"></small></div>
+            <svg id="first-chart" viewBox="0 0 360 91" aria-label="Vibration over the last 120 seconds" role="img"></svg>
+          </div>
+          <div class="chart warm">
+            <div class="metric"><span class="sensor-label" id="second-name"></span><strong id="second-value"></strong><small id="second-unit"></small></div>
+            <svg id="second-chart" viewBox="0 0 360 91" aria-label="Temperature over the last 120 seconds" role="img"></svg>
+          </div>
+          <div class="readings" id="readings"></div>
+          <button class="primary" id="fault"><i data-icon="bolt"></i>Inject bearing fault</button>
+        </article>
+      </div>
+      <article class="recent">
+        <div class="row"><h2>Recent events</h2><button class="link" id="view-all">View event log <i data-icon="arrow"></i></button></div>
+        <div id="recent-list"></div>
+      </article>
+    </section>
+    <section id="pipeline" hidden>
+      <div class="page-title"><div><h1>Telemetry pipeline</h1><p id="window"></p></div><button class="primary" id="replay"><i data-icon="repeat"></i>Replay last batch</button></div>
+      <article class="history-area">
+        <div class="history-top">
+          <div><h2>Historical archive</h2><p id="saved" aria-live="polite"></p></div>
+          <button class="link" id="flush">Archive now</button>
+        </div>
+        <div class="archive-stats">
+          <div><span>In Parquet</span><b id="archived"></b></div>
+          <div><span>Queued in SQLite</span><b id="queued"></b></div>
+          <div><span>Archive size</span><b id="volume"></b></div>
+        </div>
+        <div class="history-top">
+          <div><button id="unattended" role="switch" aria-checked="false" disabled><span class="switch" aria-hidden="true"></span>Unattended mode</button>
+          <p>Keep collecting with the tab closed while Rotor runs.</p></div>
+          <p id="coverage"></p>
+        </div>
+      </article>
+      <div class="cache-heading"><h2>Recent deliveries</h2><p id="delivery-window"></p></div>
+      <div id="totals"></div>
+      <article class="table-card"><div class="row"><h2>Delivery exceptions</h2><span class="dim">Latest 50</span></div>
+        <div class="scroll"><table><thead><tr><th>Received</th><th>Asset</th><th>Disposition</th><th>Reason</th><th>Raw packet</th></tr></thead><tbody id="issues"></tbody></table></div>
+      </article>
+    </section>
+    <section id="events" hidden>
+      <div class="page-title"><div><h1>Event log</h1><p>Simulation controls and detected status changes across all five sites.</p></div></div>
+      <article class="table-card"><div id="event-list"></div></article>
+    </section>
+    <footer><span><i data-icon="cube"></i>Simulated fleet · 2 robotics plants · 3 data centers</span><span>500 assets · 1 Hz</span></footer>
+  </main>
+  <script type="module" src="/app.js?ui=4"></script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+# Rotor runtime data, historical archives, backups and local exports
+data/
+/exports/
+/backups/
+*.parquet
+*.sqlite3*
+*.sqlite
+*.sqlite-*
+*.sqlite.lock
+*.db
+*.db-*
+*.db.lock
+*.duckdb
+*.duckdb.wal
+*.log
+
+# Python environments, bytecode and build outputs
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tests, coverage and development caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.ipynb_checkpoints/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.template
+.databrickscfg
+.databricks/
+.secrets/
+credentials.json
+secrets.json
+*.pem
+*.key
+
+# Spark runtime files
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Local editor and OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
