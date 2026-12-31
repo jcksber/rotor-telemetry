@@ -1,0 +1,15 @@
+resources:
+  jobs:
+    ingest:
+      name: Rotor telemetry ingestion
+      description: Load verified Rotor Parquet publications on demand and reconcile all five datasets.
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      tasks:
+        - task_key: ingest_history
+          notebook_task:
+            notebook_path: ../src/ingest.py
+            base_parameters:
+              catalog: ${var.catalog}
+              schema: ${resources.schemas.rotor.name}
+              volume: ${resources.volumes.landing.name}

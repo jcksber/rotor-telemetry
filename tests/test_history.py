@@ -57,7 +57,7 @@ class ArchiveTest(unittest.TestCase):
         late = next(row for row in readings.to_pylist() if row["tick"] == 1)
         self.assertEqual(late["received_tick"], 3)
         self.assertEqual(late["batch_id"], 2)
-        self.assertEqual(late["model_version"], 3)
+        self.assertEqual(late["model_version"], 4)
         self.assertIsNotNone(late["received_at"].tzinfo)
         self.assertEqual(len(set(readings["run_id"].to_pylist())), 1)
         self.assertEqual(history.verify(self.db, self.p.archive), 5)

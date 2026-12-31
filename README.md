@@ -14,7 +14,7 @@ uv pip install -r requirements.txt
 python3.12 -m rotor
 ```
 
-Open [localhost:8765](http://localhost:8765). The launcher uses the project environment when the current interpreter lacks PyArrow. Use Ctrl+C to finish the current archive and stop. Running one writer per database is supported. New runs get their own ID. To try an independent seeded scenario, use a fresh path.
+Open [localhost:8765](http://localhost:8765). Add `--paused` to start with the clock stopped. The launcher uses the project environment when the current interpreter lacks PyArrow. Use Ctrl+C to finish the current archive and stop. Running one writer per database is supported. New runs get their own ID. To try an independent seeded scenario, use a fresh path.
 
 ```sh
 .venv/bin/python -m rotor --database data/scenarios/trial.sqlite3 --port 8767 --seed 42
@@ -46,9 +46,11 @@ python3.12 -m rotor archive
 python3.12 -m rotor export --export data/inspection
 ```
 
-## Preparing a Databricks ingestion
+## Databricks ingestion
 
-Copy the five dataset directories under `data/history/` to storage accessible to your future workspace. Read each path as a separate Parquet source. Use a separate checkpoint per source for incremental loads. Keep filenames unchanged. A file name carries the run ID and inclusive delivery batch range. Each file becomes visible atomically, but the five folders may become visible at different times. Reconcile after the relevant ranges arrive.
+The [development bundle](databricks.yml) provisions a dedicated Unity Catalog schema, a managed landing volume and an on-demand job. Only the notebook in `src/` syncs during deployment. Follow the [pilot and backfill guide](docs/databricks.md) to copy one complete publication, validate it, and then load the archive incrementally.
+
+Preview the data locally with `.venv/bin/python scripts/upload_history.py pilot` or replace `pilot` with `full`. The script verifies the selected Parquet checksums. Transfer requires both `--upload` and an explicit `--profile`. The notebook checks file names, byte sizes and row counts. Keep original paths unchanged.
 
 | Source directory | Row meaning | Key within a run |
 | --- | --- | --- |
@@ -58,19 +60,19 @@ Copy the five dataset directories under `data/history/` to storage accessible to
 | `events/` | Detector transitions and operator or automatic actions | id |
 | `labels/` | Ground truth for incident starts, shutdowns, repairs and return to service | id |
 
-Include `run_id` in every key. In readings, `tick` is simulated sensor time and `received_tick` is simulated delivery time. In batches and exceptions, `tick` represents delivery. In events and labels, it represents the transition. `event_time` is the simulated UTC timeline anchored when a run starts or is migrated. `received_at` is the actual UTC collection time where available. Use tick differences for simulated delays. Model version 2 records came from the previous simulation. Packet schema v2 is distinct from simulator model version 3.
+Include `run_id` in every key. In readings, `tick` is simulated sensor time and `received_tick` is simulated delivery time. In batches and exceptions, `tick` represents delivery. In events and labels, it represents the transition. `event_time` is the simulated UTC timeline anchored when a run starts or is migrated. `received_at` is the actual UTC collection time where available. Use tick differences for simulated delays. Model version 2 records came from the previous simulation. Packet schema v2 is independent of simulator model versions 2, 3 and 4. Older samples keep their original model version when they arrive or publish after an upgrade.
 
 Use `first_available_tick` from batches to flag incomplete historical windows. A missing row does not mean healthy operation. Rebuild minute aggregates from archived readings using `floor((tick-1)/60)`. The SQLite `asset_minutes` view covers only cached samples and can contain partial minutes. The pre-upgrade model recorded start and repair boundaries. Legacy stop transitions can be found in events.
 
-To evaluate predictions, keep fault labels and control events out of features. Group labels by run, asset and start tick. Use group_id to keep shared outages together. Use only readings received by the prediction cutoff, then hold out later time ranges or entire runs. The simulator is synthetic and its rates and thresholds have no empirical calibration.
+To evaluate predictions, keep fault labels and control events out of features. Group labels by run, asset, start tick and group_id. Keep shared outages together in evaluation splits. For manual fault sensitivity checks, match each simulation-origin start to its repair using those keys, including starts before the observation window. Use only readings received by the prediction cutoff, then hold out later time ranges or entire runs. The simulator is synthetic and its rates and thresholds have no empirical calibration.
 
-The following Spark SQL check assumes you have registered the readings directory as a view named rotor_readings. Investigate duplicate keys and incomplete groups, especially the latest tick before delayed packets arrive.
+Run this Spark SQL check in the bundle schema after ingestion. Investigate duplicate keys and incomplete groups, especially the latest tick before delayed packets arrive.
 
 ```sql
 SELECT run_id, tick, count(*) AS rows_received,
        count(DISTINCT asset) AS assets_received,
        max(received_tick - tick) AS max_delay_s
-FROM rotor_readings
+FROM bronze_readings
 GROUP BY run_id, tick
 HAVING count(*) <> 500 OR count(DISTINCT asset) <> 500
 ORDER BY run_id, tick
@@ -84,6 +86,12 @@ Each facility has local workload cycles, quiet shifts, ambient variation and occ
 - Racks report CPU utilization (%), inlet and exhaust temperatures (°C), fan RPM and power (kW). Cooling faults can affect one rack or a row. Hot racks throttle. Both facility types can experience a shared power outage.
 - Incidents vary in severity, duration and affected equipment. Protection trips on simulated mechanical or thermal conditions, or immediately on power loss. Some faults resolve before shutdown. Repairs involve inspection, cooling, gradual startup and stabilization. Restart state is persisted.
 - The detector requires three consecutive readings at or above 4.5 or 7.1 mm/s for robots, or 30 or 37 °C for racks. Zero drive speed or power signals an immediate stop. A gap breaks the evidence streak and preserves an active alarm. Recovery requires three consecutive powered readings below the warning threshold by more than 0.3 units. Late packets populate history without rolling back live status.
+
+### What changed in model v4
+
+Each site can lose power even while machines have open faults or repairs. A power cut interrupts the entire site without taking ownership of the existing repairs. The dashboard shows when supply will return. The outage group includes `interrupted` and `already_off` markers for machines already in an incident. Those markers describe overlap and do not start another repair.
+
+An automatic scheduling draw has a 1.8% chance of a site outage. When at least one machine is available, 4% of draws produce an abrupt robot drive trip or rack power-supply trip. Some temporary load changes can trigger a warning without a failure. Measure warning lead time separately for gradual failures and abrupt trips. The SQLite `model_epochs` table records the first tick generated by the new model. Existing Parquet files are immutable.
 
 ## Test locally
 

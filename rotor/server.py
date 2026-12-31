@@ -46,6 +46,9 @@ def dashboard(p, asset, view):
         a: plan.start for a, plan in plans.items() if not plan.repair and plan.start <= now
     }
     result["autoRepairs"] = {a: plan.due for a, plan in plans.items() if plan.due and not plan.repair}
+    result["outageUntil"] = {
+        a: plan.grid_until for a, plan in plans.items() if plan.grid_until and now < plan.grid_until
+    }
     result["causes"] = {a: plan.cause for a, plan in plans.items()}
     result["recoveries"] = {
         a: ("Restarting" if plan.restart_at else "Inspection and cooling")
@@ -66,7 +69,9 @@ def dashboard(p, asset, view):
                     (asset, result["faults"][asset]),
                 )
             )
-            result.update(warningTick=first.get("warning"), stopTick=first.get("stopped"))
+            # A grid interruption can predate a later equipment shutdown.
+            # Only show lead time for the active plan's own protective trip.
+            result.update(warningTick=first.get("warning"), stopTick=plans[asset].stopped)
         result["history"] = [
             dict(r)
             for r in db.execute(
@@ -244,8 +249,9 @@ class Handler(BaseHTTPRequestHandler):
         self.reply({"ok": True})
 
 
-def serve(store, port, unattended=None):
+def serve(store, port, unattended=None, *, paused=False):
     with Server(port, store) as server:
+        server.paused = paused
         server.check_space()
         if store.archive:
             while history.flush(store.db, store.archive):

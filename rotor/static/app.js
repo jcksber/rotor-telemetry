@@ -162,13 +162,19 @@ function inspect() {
     const repair = data.autoRepairs[asset];
     const cause = label(data.causes[asset].replaceAll("_"," "));
     const detail = status === "stopped"
-      ? (warning && data.stopTick ? `${cause} · Warning ${data.stopTick - warning}s before shutdown.` : cause+" · Equipment stopped.")
+      ? (warning && data.stopTick > warning ? `${cause} · Warning ${data.stopTick - warning}s before shutdown.` : cause+" · Equipment stopped.")
       : `${cause} · +${age}s · ${summary}`;
     $("incident").textContent = repair ? detail+" · Repair starts in "+(repair-data.tick)+"s" : detail;
   }
-  $("fault").disabled = !!recovery;
+  const outage = data.outageUntil?.[asset];
+  if (outage) {
+    const existing = data.causes[asset]==="power_loss" ? "" : " · "+$("incident").textContent;
+    $("incident").textContent = "Site power out · Supply returns in "+(outage-data.tick)+"s"+existing;
+  }
+  const siteRepair = data.causes[asset]==="power_loss" && !!start;
+  $("fault").disabled = !!recovery || siteRepair;
   $("fault").classList.toggle("repair",!!start);
-  $("fault").innerHTML = recovery ? icon("repair")+recovery : start ? icon("repair")+"Start repair"
+  $("fault").innerHTML = siteRepair ? icon("bolt")+"Awaiting site power" : recovery ? icon("repair")+recovery : start ? icon("repair")+"Start repair"
                               : icon("bolt")+(rack?"Inject cooling fault":"Inject bearing fault");
   for (const el of document.querySelectorAll(".chart, #readings")) el.hidden = !row;
   $("waiting").hidden = !!row;

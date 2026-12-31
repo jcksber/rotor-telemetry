@@ -58,6 +58,7 @@ def main():
     parser.add_argument(
         "command", nargs="?", choices=("serve", "demo", "export", "archive", "verify"), default="serve"
     )
+    parser.add_argument("--paused", action="store_true", help="Open the dashboard with the clock paused")
     parser.add_argument("--port", default=8765, type=int)
     parser.add_argument("--database", type=Path, default=Path("data/fleet.sqlite3"))
     parser.add_argument("--seed", type=int, help="Random seed for a new database")
@@ -100,7 +101,7 @@ def main():
     with closing(source):
         if args.command == "serve":
             signal.signal(signal.SIGTERM, signal.default_int_handler)
-            serve(store, args.port, args.unattended)
+            serve(store, args.port, args.unattended, paused=args.paused)
         elif args.command == "archive":
             while history.flush(source, store.archive):
                 pass

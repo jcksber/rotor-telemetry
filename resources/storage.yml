@@ -1,0 +1,17 @@
+resources:
+  schemas:
+    rotor:
+      catalog_name: ${var.catalog}
+      name: rotor
+      comment: Rotor simulation data and ingestion tables.
+      lifecycle:
+        prevent_destroy: true
+  volumes:
+    landing:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.rotor.name}
+      name: landing
+      volume_type: MANAGED
+      comment: Immutable Rotor publications for incremental ingestion.
+      lifecycle:
+        prevent_destroy: true

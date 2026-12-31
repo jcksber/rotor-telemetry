@@ -58,6 +58,10 @@ CREATE TABLE IF NOT EXISTS run (
     epoch_us INTEGER NOT NULL, first_tick INTEGER NOT NULL, legacy_through INTEGER NOT NULL,
     unattended INTEGER NOT NULL DEFAULT 0
 );
+-- The generating model can change across restarts of the same run.
+CREATE TABLE IF NOT EXISTS model_epochs (
+    version INTEGER PRIMARY KEY, first_tick INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS publications (
     first_batch INTEGER PRIMARY KEY, last_batch INTEGER NOT NULL, through_tick INTEGER NOT NULL,
     last_event INTEGER NOT NULL, last_label INTEGER NOT NULL, files TEXT

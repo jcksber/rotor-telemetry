@@ -15,7 +15,7 @@ import uuid
 from .simulator import SITES, PER_SITE
 
 INTERVAL = 300
-MODEL = 3
+MODEL = 4
 
 
 def migrate(db, seed):
@@ -63,6 +63,12 @@ def migrate(db, seed):
                                   VALUES(?,?,?,?,?,?,?)""",
                         (a, t, start, phase, cause, origin, f"{start}-{a}"),
                     )
+        # A staged v3 batch may be recovered by v4. Its samples are still v3.
+        db.execute(
+            """INSERT OR IGNORE INTO model_epochs(version,first_tick)
+                      SELECT ?, coalesce(max(tick),0)+1 FROM batches""",
+            (MODEL,),
+        )
         db.execute("PRAGMA user_version=3")
     return db.execute("SELECT * FROM run").fetchone()
 
@@ -110,6 +116,13 @@ def reserve(db):
 def datasets(pa, db, prev, batch):
     integer, number, text, stamp = pa.int64(), pa.float64(), pa.string(), pa.timestamp("us", tz="UTC")
     run = db.execute("SELECT * FROM run").fetchone()
+    epochs = db.execute("SELECT first_tick,version FROM model_epochs ORDER BY version DESC").fetchall()
+
+    def model_at(tick):
+        if tick <= run["legacy_through"]:
+            return 2
+        return next((v for first, v in epochs if tick >= first), 3)
+
     base = dict(run_id=text, model_version=integer, tick=integer, event_time=stamp)
     entity = dict(asset=integer, city=text, equipment=text)
     delivery = dict(batch_id=integer, received_tick=integer, received_at=stamp)
@@ -123,7 +136,8 @@ def datasets(pa, db, prev, batch):
             while rows := cursor.fetchmany(16384):
                 arrays = dict(zip([c[0] for c in cursor.description], zip(*rows)))
                 times = arrays["tick"]
-                arrays["model_version"] = [2 if t <= run["legacy_through"] else MODEL for t in times]
+                versions = {t: model_at(t) for t in set(times)}
+                arrays["model_version"] = [versions[t] for t in times]
                 if "first_available_tick" in fields:
                     arrays["first_available_tick"] = [run["first_tick"]] * len(times)
                     arrays["seed"] = [run["seed"]] * len(times)

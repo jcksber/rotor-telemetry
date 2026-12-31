@@ -1,0 +1,21 @@
+bundle:
+  name: rotor-telemetry
+
+include:
+  - resources/*.yml
+
+# Only the notebook belongs in the workspace. The simulator and archive stay local.
+sync:
+  paths:
+    - src
+
+variables:
+  catalog:
+    default: workspace
+
+targets:
+  dev:
+    default: true
+    mode: development
+    workspace:
+      host: https://dbc-936ec9c4-245c.cloud.databricks.com

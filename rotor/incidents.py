@@ -109,42 +109,69 @@ class Incidents:
             rng = random.Random(self.seed + tick * 809 + a)
             self.start(a, tick, self.cause(a), f"{tick}-{a}", 1.24, rng.randint(44, 98), None, rng)
         elif a in plans and plans[a].repair is None:
+            if plans[a].cause == "power_loss":
+                raise ValueError("Site power is restored automatically")
             self.repair(a, tick, plans[a], "simulation")
         else:
             raise ValueError("Asset has no active fault")
+
+    def outage(self, site, tick, plans, rng):
+        """Cut the entire site, even when some machines are already in service jobs."""
+        group = f"{tick}-site-{site}"
+        due = tick + rng.randint(8, 35)
+        first = site * sim.PER_SITE + 1
+        for asset in range(first, first + sim.PER_SITE):
+            if asset not in plans:
+                plans[asset] = self.start(asset, tick, "power_loss", group, 0.0, 1, due, rng)
+            else:
+                # An overlapping interruption is a separate observation. Preserve the
+                # original cause, start time, repair owner and outstanding work.
+                marker = sim.Plan(tick, "power_loss", group, 0.0, 1, due, 0, 0)
+                last = self.db.execute("SELECT status FROM current WHERE asset=?", (asset,)).fetchone()
+                phase = "already_off" if last and last[0] == "stopped" else "interrupted"
+                self.label(asset, tick, marker, phase)
+            plans[asset].grid_until = due
 
     def schedule(self, site, tick, plans):
         rng = random.Random(self.seed + tick * 2203 + site)
         first = site * sim.PER_SITE + 1
         available = [a for a in range(first, first + sim.PER_SITE) if a not in plans]
         wait = rng.randint(45, 135)
-        if available:
-            # Older assets carry greater risk. A shared event never hijacks a
-            # manual fault or a recovery already in progress.
-            a = rng.choices(available, weights=[1 + 2 * sim.profile(i)[0] for i in available])[0]
-            pick = rng.random()
+        # The outage draw is independent of how many assets are eligible.
+        # Retain the v3 random draw order so existing seeds can be compared.
+        pool = available or range(first, first + sim.PER_SITE)
+        a = rng.choices(pool, weights=[1 + 2 * sim.profile(i)[0] for i in pool])[0]
+        pick = rng.random()
+        if pick < 0.018:
+            self.outage(site, tick, plans, rng)
+            wait = rng.randint(63, 195)
+        elif available:
             cause, targets = self.cause(a), [a]
-            if pick < 0.018 and len(available) == sim.PER_SITE:
-                cause, targets = "power_loss", available
-            elif pick < 0.21:
+            if pick < 0.21:
                 cause = "cooling_zone" if sim.equipment(a) == "rack" else "line_overload"
                 line = (a - 1) // 10
                 left = max(line * 10 + 1, min(a - 2, line * 10 + 5))
                 targets = [i for i in range(left, left + 6) if i in available]
-            ramp = rng.randint(35, 122)
-            severity = rng.uniform(0.36, 0.79) if rng.random() < 0.32 else rng.uniform(1.03, 1.30)
-            due = tick + (rng.randint(8, 35) if cause == "power_loss" else ramp + rng.randint(12, 43))
-            for i in targets:
-                plans[i] = self.start(
-                    i,
-                    tick,
-                    cause,
-                    f"{tick}-{a}",
-                    severity * rng.uniform(0.92, 1.08),
-                    round(ramp * rng.uniform(0.88, 1.12)),
-                    due,
-                    rng,
+            if pick >= 0.96:
+                cause = "psu_trip" if sim.equipment(a) == "rack" else "drive_trip"
+                plans[a] = self.start(
+                    a, tick, cause, f"{tick}-{a}", 0.0, 1, tick + rng.randint(15, 70), rng
                 )
+            else:
+                ramp = rng.randint(35, 122)
+                severity = rng.uniform(0.36, 0.79) if rng.random() < 0.32 else rng.uniform(1.03, 1.30)
+                due = tick + ramp + rng.randint(12, 43)
+                for i in targets:
+                    plans[i] = self.start(
+                        i,
+                        tick,
+                        cause,
+                        f"{tick}-{a}",
+                        severity * rng.uniform(0.92, 1.08),
+                        round(ramp * rng.uniform(0.88, 1.12)),
+                        due,
+                        rng,
+                    )
             wait = rng.randint(63, 195)
         self.db.execute("UPDATE fault_schedule SET due=? WHERE site=?", (tick + wait, site))
 

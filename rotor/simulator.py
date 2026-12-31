@@ -41,7 +41,12 @@ def site_conditions(site, tick, seed, epoch):
     pulse = max(0, 1 - abs(pos - rng.randint(30, 210)) / rng.randint(8, 28))
     surge = pulse * rng.uniform(0.12, 0.48)
     day = clip(min(hour - 5, 23 - hour))
-    return ambient, day, surge
+    # A brief, non-fault load transient can look like an early warning.
+    # The affected slot and timing vary for each four-minute block.
+    slot = rng.randrange(PER_SITE)
+    pulse_at = rng.randint(20, 220)
+    transient = rng.uniform(0.80, 1.16) * max(0.0, 1 - abs(pos - pulse_at) / 12)
+    return ambient, day, surge, slot, transient
 
 
 @dataclass
@@ -59,14 +64,20 @@ class Plan:
     repair: int | None = None
     restart_at: int | None = None
     last_load: float = 1.0
+    # Independent supply interruption on an asset with an existing incident.
+    grid_until: int | None = None
 
     def progress(self, tick, rack):
         """Return degradation and permitted load. Never energize a hot stopped unit."""
         age = max(0, tick - self.start)
+        if self.cause in ("power_loss", "drive_trip", "psu_trip"):
+            # A protective trip is abrupt. There is no preceding wear or heat ramp.
+            self.stopped = self.start
+            if self.repair is None:
+                self.last_load = 0.0
+                return 0.0, 0.0
         if self.repair is None:
             loss = self.severity * min(1, age / self.ramp) ** (1.25 if rack else 1.55)
-            if self.cause == "power_loss":
-                self.stopped = self.start
             self.last_load = 0.0 if self.stopped else 1.0
             return loss, self.last_load
         if self.restart_at is None:
@@ -83,13 +94,19 @@ class Plan:
         if self.restart_at is not None:
             base = 0.0 if self.stopped else 0.35
             self.last_load = base + (1 - base) * clip((tick - self.restart_at) / self.restart)
+        if not self.severity:
+            return 0.0, self.last_load
         at_repair = self.severity * min(1, (self.repair - self.start) / self.ramp) ** (
             1.25 if rack else 1.55
         )
         return at_repair * max(0.0, 1 - (tick - self.repair + 1) / self.inspection), self.last_load
 
     def finished(self, tick):
-        return self.restart_at is not None and tick >= self.restart_at + self.restart + 12
+        return (
+            self.restart_at is not None
+            and tick >= self.restart_at + self.restart + 12
+            and (not self.grid_until or tick >= self.grid_until + 12)
+        )
 
 
 def sample(asset, tick, plan=None, *, seed=0, epoch=0):
@@ -99,10 +116,16 @@ def sample(asset, tick, plan=None, *, seed=0, epoch=0):
     rack = kind == "rack"
     phase = asset * 2.39996
     age, bias, gain = profile(asset)
-    ambient, day, burst = site_conditions(site, tick, seed, epoch)
+    ambient, day, burst, slot, transient = site_conditions(site, tick, seed, epoch)
+    if plan or (asset - 1) % PER_SITE != slot:
+        transient = 0.0
     rng = random.Random((tick << 64) + (asset << 48) + seed)
     noise = rng.uniform
     loss, scale = plan.progress(tick, rack) if plan else (0.0, 1.0)
+    if plan and plan.grid_until:
+        # The supply cut overrides output without replacing maintenance state.
+        # A unit cannot restart early, even if its own repair has completed.
+        scale = min(scale, clip((tick - plan.grid_until) / 12))
     if rack:
         load = (
             clip(
@@ -118,7 +141,7 @@ def sample(asset, tick, plan=None, *, seed=0, epoch=0):
             * scale
         )
         nominal = 22 + 0.55 * (ambient - 22) + 1.2 * math.cos(phase) + 0.04 * (load - 60) + 4 * burst
-        target = nominal + (22 + 3 * age) * loss
+        target = nominal + (22 + 3 * age) * loss + 10 * transient
     else:
         duty = clip(
             0.49
@@ -175,6 +198,7 @@ def sample(asset, tick, plan=None, *, seed=0, epoch=0):
             + 0.32 * math.sin(tick / 4 + phase)
             + 0.35 * duty
             + 3.75 * burst
+            + 3.3 * transient
             + noise(-0.32, 0.32)
             + 8.8 * loss,
         )
@@ -186,7 +210,7 @@ def sample(asset, tick, plan=None, *, seed=0, epoch=0):
         if not scale or trip:
             rpm = power = torque = vibration = 0
         values = dict(vibration=round(vibration, 2), rpm=rpm, torque=round(torque, 2))
-    if plan and trip and not plan.stopped and plan.repair is None:
+    if plan and scale and trip and not plan.stopped and plan.repair is None:
         plan.stopped = tick
     return dict(
         v=2,
